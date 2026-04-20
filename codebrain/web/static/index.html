@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeBrain</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<style>
+/* ── Reset & Variables ─────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg0: #0d1117; --bg1: #161b22; --bg2: #21262d; --bg3: #30363d;
+  --txt0: #e6edf3; --txt1: #8b949e; --txt2: #6e7681;
+  --blue: #58a6ff; --green: #3fb950; --purple: #bc8cff;
+  --red: #f85149;  --orange: #d29922; --cyan: #39d353; --yellow: #e3b341;
+  --sidebar-w: 56px;
+  --radius: 8px;
+  font-size: 14px;
+}
+
+body { background: var(--bg0); color: var(--txt0);
+       font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+       display: flex; height: 100vh; overflow: hidden; }
+
+/* ── Sidebar ───────────────────────────────────────────────────── */
+#sidebar {
+  width: var(--sidebar-w); background: var(--bg1);
+  border-right: 1px solid var(--bg3);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 12px 0; gap: 4px; flex-shrink: 0; z-index: 10;
+}
+.logo { font-size: 22px; margin-bottom: 8px; }
+.nav-btn {
+  width: 40px; height: 40px; border-radius: var(--radius);
+  border: none; background: transparent; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px; color: var(--txt1);
+  font-size: 18px; transition: background .15s, color .15s;
+  position: relative;
+}
+.nav-btn:hover { background: var(--bg2); color: var(--txt0); }
+.nav-btn.active { background: var(--bg2); color: var(--blue); }
+.nav-btn .nav-label {
+  font-size: 9px; letter-spacing: .3px; line-height: 1;
+}
+.nav-btn[data-panel="ask"].active    { color: var(--green); }
+.nav-btn[data-panel="docgen"].active { color: var(--purple); }
+.nav-btn[data-panel="scan"].active   { color: var(--red); }
+.nav-btn[data-panel="testgen"].active{ color: var(--orange); }
+.nav-btn[data-panel="callchain"].active { color: var(--cyan); }
+
+/* ── Main Layout ───────────────────────────────────────────────── */
+#main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+/* ── Topbar ────────────────────────────────────────────────────── */
+#topbar {
+  height: 44px; background: var(--bg1); border-bottom: 1px solid var(--bg3);
+  display: flex; align-items: center; padding: 0 16px; gap: 12px; flex-shrink: 0;
+}
+#topbar h1 { font-size: 15px; font-weight: 600; }
+#repo-badge {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--bg2); border-radius: 20px; padding: 3px 10px;
+  font-size: 12px; color: var(--txt1); margin-left: auto;
+}
+#repo-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bg3); }
+#repo-badge .dot.ok { background: var(--green); }
+
+/* ── Content ───────────────────────────────────────────────────── */
+#content { flex: 1; overflow-y: auto; padding: 24px; }
+
+.panel { display: none; max-width: 900px; margin: 0 auto; }
+.panel.active { display: block; }
+.panel-title { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+.panel-desc  { color: var(--txt1); margin-bottom: 20px; font-size: 13px; }
+
+/* ── Card ──────────────────────────────────────────────────────── */
+.card {
+  background: var(--bg1); border: 1px solid var(--bg3);
+  border-radius: var(--radius); padding: 16px; margin-bottom: 16px;
+}
+.card-title { font-size: 13px; font-weight: 600; color: var(--txt1);
+              text-transform: uppercase; letter-spacing: .5px; margin-bottom: 12px; }
+
+/* ── Form Controls ─────────────────────────────────────────────── */
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 12px; color: var(--txt1); margin-bottom: 4px; }
+input[type=text], input[type=number] {
+  width: 100%; background: var(--bg0); border: 1px solid var(--bg3);
+  border-radius: 6px; padding: 8px 10px; color: var(--txt0); font-size: 13px;
+  outline: none; transition: border-color .15s;
+}
+input[type=text]:focus, input[type=number]:focus { border-color: var(--blue); }
+input[type=range] { width: 100%; accent-color: var(--blue); }
+.toggle-row {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; color: var(--txt1); cursor: pointer;
+}
+.toggle-row input[type=checkbox] { accent-color: var(--blue); width: 14px; height: 14px; }
+
+/* ── Buttons ───────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 16px; border-radius: 6px; border: none;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: opacity .15s, transform .1s;
+}
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn-blue   { background: var(--blue);   color: #000; }
+.btn-green  { background: var(--green);  color: #000; }
+.btn-purple { background: var(--purple); color: #000; }
+.btn-red    { background: var(--red);    color: #fff; }
+.btn-orange { background: var(--orange); color: #000; }
+.btn-cyan   { background: var(--cyan);   color: #000; }
+.btn-ghost  { background: var(--bg2); color: var(--txt0); border: 1px solid var(--bg3); }
+
+/* ── Log Stream ────────────────────────────────────────────────── */
+.log-box {
+  background: var(--bg0); border: 1px solid var(--bg3);
+  border-radius: 6px; padding: 12px; font-family: monospace;
+  font-size: 12px; min-height: 80px; max-height: 220px; overflow-y: auto;
+  color: var(--txt1);
+}
+.log-line { padding: 1px 0; }
+.log-line.ok  { color: var(--green); }
+.log-line.err { color: var(--red); }
+
+/* ── Progress bar ──────────────────────────────────────────────── */
+.progress-bar { height: 3px; background: var(--bg3); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+.progress-fill { height: 100%; background: var(--blue); border-radius: 2px; transition: width .3s; }
+@keyframes indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+.progress-fill.running { width: 25% !important; animation: indeterminate 1.2s infinite linear; }
+
+/* ── Summary chips ─────────────────────────────────────────────── */
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.chip {
+  padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600;
+  border: 1px solid transparent;
+}
+.chip-blue   { background: #1a2f4a; color: var(--blue);   border-color: #1e4070; }
+.chip-green  { background: #162419; color: var(--green);  border-color: #1b3c22; }
+.chip-purple { background: #221830; color: var(--purple); border-color: #352050; }
+
+/* ── Chat ──────────────────────────────────────────────────────── */
+#chat-panel { display: flex; flex-direction: column; height: calc(100vh - 44px); }
+#chat-history {
+  flex: 1; overflow-y: auto; padding: 20px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.msg { display: flex; gap: 10px; align-items: flex-start; }
+.msg-avatar {
+  width: 30px; height: 30px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; flex-shrink: 0; margin-top: 2px;
+}
+.msg-user .msg-avatar { background: #1a3a5c; }
+.msg-bot  .msg-avatar { background: #1a3322; }
+.msg-user { flex-direction: row-reverse; }
+.msg-body {
+  max-width: 75%; background: var(--bg1); border: 1px solid var(--bg3);
+  border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.6;
+}
+.msg-user .msg-body { background: #1a2f4a; border-color: #1e4070; }
+.msg-body p { margin-bottom: .5em; }
+.msg-body p:last-child { margin-bottom: 0; }
+.msg-body pre { background: var(--bg0); border-radius: 6px; padding: 8px; overflow-x: auto; margin: 6px 0; }
+.msg-body code { background: var(--bg0); padding: 1px 4px; border-radius: 3px; font-size: 12px; }
+.msg-body pre code { background: none; padding: 0; }
+#chat-input-bar {
+  padding: 12px 20px; background: var(--bg1); border-top: 1px solid var(--bg3);
+  display: flex; gap: 8px; align-items: flex-end;
+}
+#chat-input {
+  flex: 1; background: var(--bg0); border: 1px solid var(--bg3);
+  border-radius: 8px; padding: 9px 12px; color: var(--txt0);
+  font-size: 13px; resize: none; outline: none; line-height: 1.5;
+  max-height: 120px; overflow-y: auto; font-family: inherit;
+}
+#chat-input:focus { border-color: var(--green); }
+
+/* ── Tables ────────────────────────────────────────────────────── */
+.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.data-table th {
+  background: var(--bg2); padding: 8px 10px; text-align: left;
+  color: var(--txt1); border-bottom: 1px solid var(--bg3);
+  font-weight: 600; text-transform: uppercase; letter-spacing: .4px;
+}
+.data-table td {
+  padding: 8px 10px; border-bottom: 1px solid var(--bg2);
+  vertical-align: middle;
+}
+.data-table tr:hover td { background: var(--bg2); }
+.data-table tr:last-child td { border-bottom: none; }
+
+/* ── Severity badges ───────────────────────────────────────────── */
+.sev {
+  display: inline-block; padding: 2px 8px; border-radius: 4px;
+  font-size: 11px; font-weight: 700; letter-spacing: .4px;
+}
+.sev-CRITICAL { background: #3d0f0f; color: #ff6b6b; }
+.sev-HIGH     { background: #3d2000; color: #ffa040; }
+.sev-MEDIUM   { background: #3d3300; color: var(--yellow); }
+.sev-LOW      { background: #1a2f4a; color: var(--blue); }
+.sev-INFO, .sev-UNKNOWN { background: var(--bg2); color: var(--txt1); }
+
+/* ── Code output ───────────────────────────────────────────────── */
+.code-box {
+  background: var(--bg0); border: 1px solid var(--bg3);
+  border-radius: 6px; padding: 14px; font-family: monospace;
+  font-size: 12px; white-space: pre; overflow-x: auto;
+  line-height: 1.6; max-height: 500px; overflow-y: auto;
+  color: #c9d1d9;
+}
+
+/* ── Call chain graph ──────────────────────────────────────────── */
+#graph-container {
+  width: 100%; height: 380px; background: var(--bg0);
+  border: 1px solid var(--bg3); border-radius: var(--radius);
+  position: relative; overflow: hidden;
+}
+#graph-container svg { width: 100%; height: 100%; }
+.graph-tooltip {
+  position: absolute; background: var(--bg2); border: 1px solid var(--bg3);
+  border-radius: 6px; padding: 6px 10px; font-size: 11px;
+  pointer-events: none; display: none; z-index: 20;
+  color: var(--txt0); max-width: 240px; line-height: 1.5;
+}
+
+/* ── Tree view ─────────────────────────────────────────────────── */
+.tree { font-family: monospace; font-size: 12px; line-height: 1.8;
+        color: var(--txt1); }
+.tree .root { color: var(--yellow); font-weight: 700; }
+.tree .callee { color: var(--blue); }
+.tree .caller { color: var(--red); }
+.tree .file-tag { color: var(--txt2); font-size: 11px; }
+
+/* ── Empty state ───────────────────────────────────────────────── */
+.empty {
+  text-align: center; padding: 48px 20px; color: var(--txt1);
+}
+.empty .icon { font-size: 40px; margin-bottom: 12px; }
+.empty p { font-size: 13px; }
+
+/* ── Scroll ────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--bg3); border-radius: 3px; }
+
+/* ── Docgen accordion ──────────────────────────────────────────── */
+.doc-item {
+  border-bottom: 1px solid var(--bg2); padding: 8px 0; cursor: pointer;
+}
+.doc-item:last-child { border-bottom: none; }
+.doc-header { display: flex; align-items: center; gap: 8px; }
+.doc-body { display: none; margin-top: 8px; }
+.doc-body.open { display: block; }
+.doc-preview {
+  background: var(--bg0); border-radius: 6px; padding: 10px;
+  font-family: monospace; font-size: 11px; white-space: pre-wrap;
+  color: #8b949e;
+}
+</style>
+</head>
+<body>
+
+<!-- ── Sidebar ───────────────────────────────────────────────────── -->
+<nav id="sidebar">
+  <div class="logo">🧠</div>
+  <button class="nav-btn active" data-panel="index"    title="索引仓库">📁<span class="nav-label">索引</span></button>
+  <button class="nav-btn"        data-panel="ask"      title="智能问答">💬<span class="nav-label">问答</span></button>
+  <button class="nav-btn"        data-panel="docgen"   title="文档生成">📝<span class="nav-label">文档</span></button>
+  <button class="nav-btn"        data-panel="scan"     title="安全扫描">🔒<span class="nav-label">安全</span></button>
+  <button class="nav-btn"        data-panel="testgen"  title="测试生成">🧪<span class="nav-label">测试</span></button>
+  <button class="nav-btn"        data-panel="callchain"title="调用链">🔗<span class="nav-label">调用链</span></button>
+</nav>
+
+<!-- ── Main ─────────────────────────────────────────────────────── -->
+<div id="main">
+  <div id="topbar">
+    <h1>CodeBrain</h1>
+    <div id="repo-badge"><div class="dot" id="status-dot"></div><span id="status-text">未索引</span></div>
+  </div>
+  <div id="content">
+
+    <!-- ① Index -->
+    <div class="panel active" id="panel-index">
+      <div class="panel-title">📁 仓库索引</div>
+      <div class="panel-desc">输入 GitHub URL 或本地路径，构建符号表与向量索引。</div>
+      <div class="card">
+        <div class="field">
+          <label>仓库地址</label>
+          <input type="text" id="index-source" placeholder="https://github.com/owner/repo 或 /local/path">
+        </div>
+        <label class="toggle-row" style="margin-bottom:12px">
+          <input type="checkbox" id="index-clear"> 清除现有索引后重建
+        </label>
+        <button class="btn btn-blue" id="index-btn">⚡ 开始索引</button>
+      </div>
+      <div class="card" id="index-result-card" style="display:none">
+        <div class="card-title">进度日志</div>
+        <div class="log-box" id="index-log"></div>
+        <div class="progress-bar"><div class="progress-fill" id="index-progress" style="width:0"></div></div>
+      </div>
+      <div class="card" id="index-summary" style="display:none">
+        <div class="card-title">索引概况</div>
+        <div class="chips" id="index-chips"></div>
+      </div>
+    </div>
+
+    <!-- ② Ask -->
+    <div class="panel" id="panel-ask" style="max-width:100%;height:calc(100vh - 44px);padding:0;display:none">
+      <div id="chat-panel">
+        <div id="chat-history">
+          <div class="empty"><div class="icon">💬</div><p>向代码库提问，支持流式输出与多轮对话</p></div>
+        </div>
+        <div id="chat-input-bar">
+          <button class="btn btn-ghost" id="chat-clear" title="清除历史">🗑</button>
+          <textarea id="chat-input" rows="1" placeholder="问一个关于这个代码库的问题…"></textarea>
+          <button class="btn btn-green" id="chat-send">发送</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ③ DocGen -->
+    <div class="panel" id="panel-docgen">
+      <div class="panel-title">📝 文档生成</div>
+      <div class="panel-desc">为 Python 函数/类自动生成 Google-style docstring。</div>
+      <div class="card">
+        <div class="field">
+          <label>目标文件或目录（相对于仓库根路径）</label>
+          <input type="text" id="docgen-target" placeholder="src/utils.py 或 src/">
+        </div>
+        <label class="toggle-row" style="margin-bottom:12px">
+          <input type="checkbox" id="docgen-dry" checked> 预览模式（不修改文件）
+        </label>
+        <button class="btn btn-purple" id="docgen-btn">✨ 生成文档</button>
+      </div>
+      <div class="card" id="docgen-result" style="display:none">
+        <div class="card-title">生成结果</div>
+        <div id="docgen-list"></div>
+      </div>
+    </div>
+
+    <!-- ④ Scan -->
+    <div class="panel" id="panel-scan">
+      <div class="panel-title">🔒 安全扫描</div>
+      <div class="panel-desc">AST 静态分析 + OSV CVE 依赖漏洞检查。</div>
+      <div class="card">
+        <div class="field">
+          <label>扫描路径（留空则扫描已索引仓库）</label>
+          <input type="text" id="scan-target" placeholder="可留空">
+        </div>
+        <button class="btn btn-red" id="scan-btn">🔍 开始扫描</button>
+      </div>
+      <div id="scan-results" style="display:none">
+        <div class="chips" id="scan-chips"></div>
+        <div class="card">
+          <div class="card-title">代码问题</div>
+          <div id="scan-findings-wrap">
+            <div class="empty"><p>无发现</p></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">依赖 CVE</div>
+          <div id="scan-deps-wrap">
+            <div class="empty"><p>无发现</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ⑤ TestGen -->
+    <div class="panel" id="panel-testgen">
+      <div class="panel-title">🧪 测试生成</div>
+      <div class="panel-desc">为 Python 函数自动生成 pytest 测试用例（含边界与异常场景）。</div>
+      <div class="card">
+        <div class="field">
+          <label>目标 Python 文件（相对于仓库根路径）</label>
+          <input type="text" id="testgen-target" placeholder="src/utils.py">
+        </div>
+        <div class="field">
+          <label>最多分析函数数：<span id="testgen-n-val">5</span></label>
+          <input type="range" id="testgen-n" min="1" max="10" value="5">
+        </div>
+        <button class="btn btn-orange" id="testgen-btn">⚗️ 生成测试</button>
+      </div>
+      <div class="card" id="testgen-result" style="display:none">
+        <div class="card-title" style="display:flex;justify-content:space-between;align-items:center">
+          <span>生成的测试代码</span>
+          <button class="btn btn-ghost" id="testgen-copy" style="padding:4px 10px;font-size:11px">复制</button>
+        </div>
+        <div class="code-box" id="testgen-code"></div>
+      </div>
+    </div>
+
+    <!-- ⑥ CallChain -->
+    <div class="panel" id="panel-callchain">
+      <div class="panel-title">🔗 调用链分析</div>
+      <div class="panel-desc">双向追踪：一个函数调用了谁、被谁调用，支持可视化图谱。</div>
+      <div class="card">
+        <div class="field">
+          <label>函数名称</label>
+          <input type="text" id="cc-func" placeholder="authenticate">
+        </div>
+        <div class="field">
+          <label>追踪深度：<span id="cc-depth-val">2</span> 层</label>
+          <input type="range" id="cc-depth" min="1" max="5" value="2">
+        </div>
+        <button class="btn btn-cyan" id="cc-btn">🔍 分析</button>
+      </div>
+
+      <div id="cc-results" style="display:none">
+        <div class="card">
+          <div class="card-title">调用关系图</div>
+          <div id="graph-container">
+            <svg id="call-graph"></svg>
+            <div class="graph-tooltip" id="graph-tip"></div>
+          </div>
+          <div style="font-size:11px;color:var(--txt2);margin-top:6px;text-align:center">
+            🟡 目标函数 &nbsp; 🔵 被调用函数 &nbsp; 🔴 调用者 &nbsp; 拖拽缩放可交互
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div class="card">
+            <div class="card-title">▸ 向下调用</div>
+            <div class="tree" id="cc-callees"></div>
+          </div>
+          <div class="card">
+            <div class="card-title">◂ 向上被调用</div>
+            <div class="tree" id="cc-callers"></div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div class="card">
+            <div class="card-title">最常被调用</div>
+            <table class="data-table" id="cc-most-called"></table>
+          </div>
+          <div class="card">
+            <div class="card-title">调用最多的函数</div>
+            <table class="data-table" id="cc-most-calling"></table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- #content -->
+</div><!-- #main -->
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════
+   Utilities
+═══════════════════════════════════════════════════════════════════ */
+const $ = id => document.getElementById(id);
+const API = path => fetch('/api' + path);
+const POST = (path, body) => fetch('/api' + path, {
+  method: 'POST', headers: {'Content-Type':'application/json'},
+  body: JSON.stringify(body)
+});
+
+function addLog(box, msg, cls='') {
+  const d = document.createElement('div');
+  d.className = 'log-line ' + cls;
+  d.textContent = msg;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+function sevBadge(s) {
+  return `<span class="sev sev-${s}">${s}</span>`;
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Navigation
+═══════════════════════════════════════════════════════════════════ */
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => {
+      p.classList.remove('active');
+      p.style.display = 'none';
+    });
+    btn.classList.add('active');
+    const panel = $('panel-' + btn.dataset.panel);
+    panel.style.display = btn.dataset.panel === 'ask' ? 'block' : 'block';
+    panel.classList.add('active');
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   Status
+═══════════════════════════════════════════════════════════════════ */
+async function refreshStatus() {
+  try {
+    const r = await API('/status');
+    const d = await r.json();
+    const dot = $('status-dot');
+    const txt = $('status-text');
+    if (d.indexed) {
+      dot.classList.add('ok');
+      const src = d.source.replace(/.*github\.com\//,'');
+      txt.textContent = src || d.repo_path.split(/[/\\]/).pop();
+    } else {
+      dot.classList.remove('ok');
+      txt.textContent = '未索引';
+    }
+  } catch(e) {}
+}
+refreshStatus();
+
+/* ═══════════════════════════════════════════════════════════════════
+   ① Index
+═══════════════════════════════════════════════════════════════════ */
+$('index-btn').addEventListener('click', async () => {
+  const src = $('index-source').value.trim();
+  if (!src) return;
+  const btn = $('index-btn');
+  btn.disabled = true;
+
+  $('index-result-card').style.display = 'block';
+  $('index-summary').style.display = 'none';
+  const log = $('index-log');
+  log.innerHTML = '';
+  const prog = $('index-progress');
+  prog.className = 'progress-fill running';
+
+  const es = new EventSource('/api/index?' + new URLSearchParams({source: src, clear: $('index-clear').checked}));
+
+  // Use POST via fetch + manual SSE parsing instead
+  es.close();
+
+  const resp = await fetch('/api/index', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({source: src, clear: $('index-clear').checked})
+  });
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, {stream: true});
+    const parts = buf.split('\n\n');
+    buf = parts.pop();
+    for (const part of parts) {
+      const lines = part.split('\n');
+      const evtLine = lines.find(l => l.startsWith('event:'));
+      const dataLine = lines.find(l => l.startsWith('data:'));
+      if (!dataLine) continue;
+      const event = evtLine ? evtLine.slice(6).trim() : 'message';
+      const data  = dataLine.slice(5).trim();
+      if (event === 'log')  { addLog(log, '› ' + data); }
+      if (event === 'error') { addLog(log, '✗ ' + data, 'err'); }
+      if (event === 'done') {
+        addLog(log, '✓ 索引完成', 'ok');
+        prog.className = 'progress-fill';
+        prog.style.width = '100%';
+        const meta = JSON.parse(data);
+        $('index-summary').style.display = 'block';
+        $('index-chips').innerHTML = [
+          `<span class="chip chip-blue">📦 符号 ${meta.total_symbols}</span>`,
+          `<span class="chip chip-green">🧩 代码块 ${meta.total_chunks}</span>`,
+          `<span class="chip chip-purple">📂 ${meta.source.split('/').pop() || meta.repo_path.split(/[/\\]/).pop()}</span>`,
+        ].join('');
+        refreshStatus();
+      }
+    }
+  }
+  btn.disabled = false;
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   ② Q&A
+═══════════════════════════════════════════════════════════════════ */
+let chatActive = false;
+
+function addMsg(role, html) {
+  const hist = $('chat-history');
+  // Remove empty state
+  hist.querySelectorAll('.empty').forEach(e => e.remove());
+  const wrap = document.createElement('div');
+  wrap.className = 'msg msg-' + (role === 'user' ? 'user' : 'bot');
+  wrap.innerHTML = `
+    <div class="msg-avatar">${role === 'user' ? '👤' : '🧠'}</div>
+    <div class="msg-body">${html}</div>`;
+  hist.appendChild(wrap);
+  hist.scrollTop = hist.scrollHeight;
+  return wrap.querySelector('.msg-body');
+}
+
+async function sendQuestion() {
+  if (chatActive) return;
+  const input = $('chat-input');
+  const q = input.value.trim();
+  if (!q) return;
+  input.value = ''; input.style.height = 'auto';
+  chatActive = true;
+  $('chat-send').disabled = true;
+
+  addMsg('user', escHtml(q).replace(/\n/g,'<br>'));
+  const botBody = addMsg('bot', '<span style="color:var(--txt2)">▍</span>');
+
+  const resp = await fetch('/api/qa/ask', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({question: q})
+  });
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '', full = '';
+
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, {stream: true});
+    const parts = buf.split('\n\n');
+    buf = parts.pop();
+    for (const part of parts) {
+      const dataLine = part.split('\n').find(l => l.startsWith('data:'));
+      if (!dataLine) continue;
+      const obj = JSON.parse(dataLine.slice(5));
+      if (obj.token) {
+        full += obj.token;
+        botBody.innerHTML = marked.parse(full);
+        $('chat-history').scrollTop = $('chat-history').scrollHeight;
+      }
+    }
+  }
+  chatActive = false;
+  $('chat-send').disabled = false;
+}
+
+$('chat-send').addEventListener('click', sendQuestion);
+$('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuestion(); }
+});
+$('chat-input').addEventListener('input', function() {
+  this.style.height = 'auto';
+  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
+$('chat-clear').addEventListener('click', async () => {
+  await fetch('/api/qa/history', {method:'DELETE'});
+  $('chat-history').innerHTML = '<div class="empty"><div class="icon">💬</div><p>对话已清除</p></div>';
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   ③ DocGen
+═══════════════════════════════════════════════════════════════════ */
+$('docgen-btn').addEventListener('click', async () => {
+  const target = $('docgen-target').value.trim();
+  if (!target) return;
+  const btn = $('docgen-btn');
+  btn.disabled = true; btn.textContent = '生成中…';
+
+  const resp = await POST('/docgen', {target, dry_run: $('docgen-dry').checked});
+  const data = await resp.json();
+  btn.disabled = false; btn.textContent = '✨ 生成文档';
+
+  $('docgen-result').style.display = 'block';
+  const list = $('docgen-list');
+  list.innerHTML = '';
+
+  if (!data.results || !data.results.length) {
+    list.innerHTML = '<div class="empty"><p>没有找到需要生成文档的函数</p></div>';
+    return;
+  }
+
+  data.results.forEach(r => {
+    const item = document.createElement('div');
+    item.className = 'doc-item';
+    if (r.error) {
+      item.innerHTML = `<div class="doc-header"><span style="color:var(--red)">✗</span>
+        <b>${escHtml(r.name || '?')}</b> <span style="color:var(--txt1);font-size:11px">${escHtml(r.error)}</span></div>`;
+    } else {
+      item.innerHTML = `
+        <div class="doc-header">
+          <span style="color:var(--green)">✓</span>
+          <b>${escHtml(r.name)}</b>
+          <span style="color:var(--txt1);font-size:11px">${escHtml(r.file||'')}:${r.line}</span>
+          <span style="margin-left:auto;font-size:11px;color:var(--blue)">▼ 展开</span>
+        </div>
+        <div class="doc-body">
+          <div class="doc-preview">"""${escHtml(r.docstring || '')}"""</div>
+        </div>`;
+      item.querySelector('.doc-header').addEventListener('click', () => {
+        item.querySelector('.doc-body').classList.toggle('open');
+      });
+    }
+    list.appendChild(item);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   ④ Scan
+═══════════════════════════════════════════════════════════════════ */
+$('scan-btn').addEventListener('click', async () => {
+  const target = $('scan-target').value.trim() || null;
+  const btn = $('scan-btn');
+  btn.disabled = true; btn.textContent = '扫描中…';
+
+  const resp = await POST('/scan', {target});
+  const data = await resp.json();
+  btn.disabled = false; btn.textContent = '🔍 开始扫描';
+  $('scan-results').style.display = 'block';
+
+  // Summary chips
+  const sevCounts = {};
+  (data.findings||[]).forEach(f => { sevCounts[f.severity] = (sevCounts[f.severity]||0)+1; });
+  const chips = $('scan-chips');
+  chips.innerHTML = '';
+  ['CRITICAL','HIGH','MEDIUM','LOW'].forEach(s => {
+    if (sevCounts[s]) {
+      chips.innerHTML += `<span class="chip" style="background:#1a1a2e">${sevBadge(s)} ${sevCounts[s]}</span>`;
+    }
+  });
+  chips.innerHTML += `<span class="chip chip-blue">🔗 依赖 CVE: ${(data.dependencies||[]).length}</span>`;
+
+  // Findings table
+  const fw = $('scan-findings-wrap');
+  if (!data.findings.length) {
+    fw.innerHTML = '<div class="empty"><p>✅ 未发现代码安全问题</p></div>';
+  } else {
+    fw.innerHTML = `<table class="data-table">
+      <thead><tr><th>严重程度</th><th>规则</th><th>标题</th><th>位置</th><th>建议</th></tr></thead>
+      <tbody>${data.findings.map(f => `
+        <tr>
+          <td>${sevBadge(f.severity)}</td>
+          <td><code>${escHtml(f.rule_id)}</code></td>
+          <td>${escHtml(f.title)}</td>
+          <td style="font-family:monospace;font-size:11px;color:var(--txt1)">${escHtml(f.file)}:${f.line}</td>
+          <td style="color:var(--txt1);font-size:11px">${escHtml(f.recommendation)}</td>
+        </tr>`).join('')}
+      </tbody></table>`;
+  }
+
+  // Deps table
+  const dw = $('scan-deps-wrap');
+  if (!data.dependencies.length) {
+    dw.innerHTML = '<div class="empty"><p>✅ 未发现已知 CVE 依赖</p></div>';
+  } else {
+    dw.innerHTML = `<table class="data-table">
+      <thead><tr><th>包名</th><th>版本</th><th>严重程度</th><th>CVE ID</th><th>摘要</th><th>修复版本</th></tr></thead>
+      <tbody>${data.dependencies.map(d => `
+        <tr>
+          <td><b>${escHtml(d.package)}</b></td>
+          <td style="font-family:monospace">${escHtml(d.version)}</td>
+          <td>${sevBadge(d.severity)}</td>
+          <td style="font-family:monospace;font-size:11px;color:var(--blue)">${escHtml(d.vuln_id)}</td>
+          <td style="font-size:11px;color:var(--txt1)">${escHtml(d.title)}</td>
+          <td style="font-family:monospace;font-size:11px;color:var(--green)">${(d.fixed_in||[]).join(', ')||'—'}</td>
+        </tr>`).join('')}
+      </tbody></table>`;
+  }
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   ⑤ TestGen
+═══════════════════════════════════════════════════════════════════ */
+$('testgen-n').addEventListener('input', function() {
+  $('testgen-n-val').textContent = this.value;
+});
+
+$('testgen-btn').addEventListener('click', async () => {
+  const target = $('testgen-target').value.trim();
+  if (!target) return;
+  const btn = $('testgen-btn');
+  btn.disabled = true; btn.textContent = '生成中…';
+
+  const resp = await POST('/testgen', {target, max_funcs: +$('testgen-n').value});
+  const data = await resp.json();
+  btn.disabled = false; btn.textContent = '⚗️ 生成测试';
+
+  $('testgen-result').style.display = 'block';
+  $('testgen-code').textContent = data.code || '// 未生成任何代码';
+});
+
+$('testgen-copy').addEventListener('click', () => {
+  navigator.clipboard.writeText($('testgen-code').textContent);
+  $('testgen-copy').textContent = '已复制 ✓';
+  setTimeout(() => { $('testgen-copy').textContent = '复制'; }, 2000);
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   ⑥ Call Chain
+═══════════════════════════════════════════════════════════════════ */
+$('cc-depth').addEventListener('input', function() { $('cc-depth-val').textContent = this.value; });
+
+$('cc-btn').addEventListener('click', async () => {
+  const fn = $('cc-func').value.trim();
+  if (!fn) return;
+  const btn = $('cc-btn');
+  btn.disabled = true; btn.textContent = '分析中…';
+
+  const resp = await POST('/callchain', {function: fn, depth: +$('cc-depth').value});
+  const data = await resp.json();
+  btn.disabled = false; btn.textContent = '🔍 分析';
+
+  $('cc-results').style.display = 'block';
+
+  // Trees
+  $('cc-callees').innerHTML = renderTree(data.callees_tree, 'calls', 0);
+  $('cc-callers').innerHTML = renderTree(data.callers_tree, 'called_by', 0);
+
+  // Stats tables
+  renderStatsTable($('cc-most-called'),  data.stats.most_called,  'Function', 'Callers');
+  renderStatsTable($('cc-most-calling'), data.stats.most_calling, 'Function', 'Callees');
+
+  // D3 Graph
+  drawGraph(data.graph, fn);
+});
+
+function renderTree(node, dir, depth) {
+  if (!node) return '';
+  const indent = '  '.repeat(depth);
+  const prefix = depth ? '└─ ' : '';
+  const cls = depth === 0 ? 'root' : (dir === 'calls' ? 'callee' : 'caller');
+  const file = node.file ? `<span class="file-tag"> [${escHtml(node.file)}:${node.line}]</span>` : '';
+  let html = `${indent}${prefix}<span class="${cls}">${escHtml(node.name)}</span>${file}\n`;
+  const children = node[dir] || [];
+  for (const c of children) html += renderTree(c, dir, depth + 1);
+  return html;
+}
+
+function renderStatsTable(tbl, rows, colA, colB) {
+  tbl.innerHTML = `<thead><tr><th>${colA}</th><th>${colB}</th></tr></thead>
+    <tbody>${rows.map(([n, c]) =>
+      `<tr><td>${escHtml(n)}</td><td style="text-align:right;color:var(--blue)">${c}</td></tr>`
+    ).join('')}</tbody>`;
+}
+
+/* ─── D3 Force Graph ──────────────────────────────────────────── */
+function drawGraph({nodes, edges}, rootFn) {
+  const svg = d3.select('#call-graph');
+  svg.selectAll('*').remove();
+
+  const container = $('graph-container');
+  const W = container.clientWidth, H = container.clientHeight;
+  svg.attr('viewBox', `0 0 ${W} ${H}`);
+
+  const g = svg.append('g');
+
+  // Zoom
+  svg.call(d3.zoom().scaleExtent([0.3, 3]).on('zoom', e => g.attr('transform', e.transform)));
+
+  if (!nodes.length) {
+    g.append('text').attr('x', W/2).attr('y', H/2)
+      .attr('text-anchor','middle').attr('fill','#8b949e')
+      .text('未找到调用关系');
+    return;
+  }
+
+  // Arrow marker
+  svg.append('defs').append('marker')
+    .attr('id','arrow').attr('viewBox','0 -5 10 10')
+    .attr('refX',20).attr('refY',0)
+    .attr('markerWidth',6).attr('markerHeight',6)
+    .attr('orient','auto')
+    .append('path').attr('d','M0,-5L10,0L0,5').attr('fill','#484f58');
+
+  const colorMap = { root: '#e3b341', callee: '#58a6ff', caller: '#f85149' };
+
+  const sim = d3.forceSimulation(nodes)
+    .force('link', d3.forceLink(edges).id(d => d.id).distance(90).strength(0.6))
+    .force('charge', d3.forceManyBody().strength(-250))
+    .force('center', d3.forceCenter(W/2, H/2))
+    .force('collision', d3.forceCollide(30));
+
+  const link = g.append('g').selectAll('line').data(edges).join('line')
+    .attr('stroke','#484f58').attr('stroke-width',1.5)
+    .attr('marker-end','url(#arrow)');
+
+  const node = g.append('g').selectAll('g').data(nodes).join('g')
+    .attr('cursor','pointer')
+    .call(d3.drag()
+      .on('start', (e,d) => { if(!e.active) sim.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y; })
+      .on('drag',  (e,d) => { d.fx=e.x; d.fy=e.y; })
+      .on('end',   (e,d) => { if(!e.active) sim.alphaTarget(0); d.fx=null; d.fy=null; }));
+
+  node.append('circle')
+    .attr('r', d => d.role==='root' ? 18 : 12)
+    .attr('fill', d => colorMap[d.role] || '#58a6ff')
+    .attr('fill-opacity', 0.85)
+    .attr('stroke', '#0d1117').attr('stroke-width', 2);
+
+  node.append('text')
+    .attr('text-anchor','middle').attr('dy','4px')
+    .attr('font-size', d => d.role==='root' ? '11px' : '9px')
+    .attr('fill', '#e6edf3').attr('font-weight','700')
+    .text(d => d.id.length > 12 ? d.id.slice(0,10)+'…' : d.id);
+
+  const tip = $('graph-tip');
+  node.on('mousemove', (e, d) => {
+    tip.style.display = 'block';
+    tip.style.left = (e.offsetX + 12) + 'px';
+    tip.style.top  = (e.offsetY + 12) + 'px';
+    tip.innerHTML = `<b>${escHtml(d.id)}</b><br>${escHtml(d.file||'')}${d.line ? ':'+d.line : ''}`;
+  }).on('mouseleave', () => { tip.style.display = 'none'; });
+
+  sim.on('tick', () => {
+    link.attr('x1', d=>d.source.x).attr('y1', d=>d.source.y)
+        .attr('x2', d=>d.target.x).attr('y2', d=>d.target.y);
+    node.attr('transform', d=>`translate(${d.x},${d.y})`);
+  });
+}
+</script>
+</body>
+</html>
